@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -133,4 +134,24 @@ class JvmReachabilityTest {
             Reachability(pollInterval = (-1).seconds)
         }
     }
+
+    @Test
+    fun pollLoopSurvivesTransientInterfaceSourceException() =
+        runTest {
+            val shouldThrow = AtomicBoolean(true)
+            val source: () -> List<JvmNetworkInterface> = {
+                if (shouldThrow.get()) {
+                    error("transient interface failure")
+                }
+                listOf(iface("wlan0"))
+            }
+
+            JvmReachability(pollInterval = 25.milliseconds, interfaceSource = source).use { reachability ->
+                reachability.status.test {
+                    assertEquals(ReachabilityStatus.Unknown, awaitItem())
+                    shouldThrow.set(false)
+                    assertEquals(wifi, awaitItem())
+                }
+            }
+        }
 }

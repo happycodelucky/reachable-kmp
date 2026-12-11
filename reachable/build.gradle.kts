@@ -30,7 +30,8 @@ plugins {
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation(libs.kotlinx.coroutines.core)
+            // `api` because Reachability's public surface exposes `StateFlow<T>`.
+            api(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.atomicfu)
         }
 
@@ -48,7 +49,6 @@ kotlin {
         }
 
         androidMain.dependencies {
-            implementation(libs.kotlinx.coroutines.android)
             // androidx.startup hosts the bundled `ReachabilityInitializer`
             // that attaches `Reachability.shared` to the application Context
             // during the InitializationProvider ContentProvider pass —
@@ -136,7 +136,7 @@ mavenPublishing {
         name.set("Reachable")
         description.set(
             "Kotlin Multiplatform reachability and network-path monitoring " +
-                "for iOS, macOS, and Android.",
+                "for iOS, macOS, Android, and JVM.",
         )
     }
 }
