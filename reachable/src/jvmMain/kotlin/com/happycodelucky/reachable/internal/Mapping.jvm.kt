@@ -22,7 +22,8 @@ import com.happycodelucky.reachable.Transport
  * (`utun*`, `tun*`, `tailscale*`) are deliberately *not* listed — an active
  * tunnel is genuine connectivity.
  */
-private val hostOnlyBridgePrefixes = listOf("docker", "veth", "br-", "virbr", "vmnet", "vboxnet", "bridge")
+private val hostOnlyBridgePrefixes =
+    listOf("docker", "veth", "br-", "virbr", "vmnet", "vboxnet", "bridge", "podman", "lxcbr", "cni")
 
 // Name prefixes are matched against `name`, keywords against both `name` and
 // `displayName`, all lowercased. Sources: Linux predictable interface naming
@@ -51,10 +52,11 @@ private val ethernetKeywords = listOf("ethernet")
 internal fun mapJvmInterfaces(interfaces: List<JvmNetworkInterface>): ReachabilityStatus {
     val usable =
         interfaces.filter { nif ->
+            val lowerName = nif.name.lowercase()
             nif.isUp &&
                 !nif.isLoopback &&
                 nif.hasRoutableAddress &&
-                hostOnlyBridgePrefixes.none { prefix -> nif.name.lowercase().startsWith(prefix) }
+                hostOnlyBridgePrefixes.none(lowerName::startsWith)
         }
     val reachable = usable.isNotEmpty()
     val transports = usable.map(::classifyTransport)

@@ -106,7 +106,20 @@ class JvmMappingTest {
 
     @Test
     fun hostOnlyBridgesAreExcluded() {
-        for (name in listOf("docker0", "veth1a2b3c", "br-4d5e6f", "virbr0", "vmnet8", "vboxnet0", "bridge100")) {
+        val bridges =
+            listOf(
+                "docker0",
+                "veth1a2b3c",
+                "br-4d5e6f",
+                "virbr0",
+                "vmnet8",
+                "vboxnet0",
+                "bridge100",
+                "podman0",
+                "lxcbr0",
+                "cni0",
+            )
+        for (name in bridges) {
             val status = mapJvmInterfaces(listOf(iface(name)))
             assertFalse(status.isReachable, name)
             assertEquals(Transport.None, status.transport, name)
