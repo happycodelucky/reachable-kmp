@@ -1,30 +1,28 @@
 /*
  * Reachable — Android implementation.
  *
- * Wraps `ConnectivityManager.NetworkCallback` registered against a
- * NetworkRequest that requires both NET_CAPABILITY_INTERNET and
- * NET_CAPABILITY_VALIDATED. The `VALIDATED` capability is the only
- * trustworthy "real internet reachable" signal — bare `onAvailable()` will
- * fire for captive-portal Wi-Fi and DNS-blackholed networks too.
+ * Wraps `ConnectivityManager.registerDefaultNetworkCallback` so only the
+ * system's active default network is observed. Using the default-network
+ * callback (available since API 24; our minSdk is 30) avoids two classic
+ * multi-network bugs of `registerNetworkCallback(request, cb)`:
+ *
+ *   1. During a Wi-Fi ↔ cellular handover, losing the previous network does
+ *      not falsely publish offline while the surviving default network is up.
+ *   2. Non-default background networks cannot overwrite the default path's
+ *      transport or metering state.
+ *
+ * Validation still enforces both `NET_CAPABILITY_INTERNET` and
+ * `NET_CAPABILITY_VALIDATED` via [mapAndroidCapabilities], so captive portals
+ * and DNS blackholes report `isReachable = false`.
  *
  * The class supports two construction paths:
  *
- *   1. `AndroidReachability(context)` — the today/legacy path used by the
- *      public `Reachability(context)` factory. The secondary constructor
- *      delegates to the zero-arg primary and immediately calls [attach].
- *
+ *   1. `AndroidReachability(context)` — used by the public
+ *      `Reachability(context)` factory. Attaches immediately.
  *   2. `AndroidReachability()` — the deferred path used by
  *      [com.happycodelucky.reachable.Reachability.shared]. Returns an
  *      instance whose `status.value == ReachabilityStatus.Unknown` until
- *      [attach] is called (typically by the bundled
- *      [com.happycodelucky.reachable.ReachabilityInitializer] during the
- *      `androidx.startup` ContentProvider pass, before
- *      `Application.onCreate`). Splitting construction from attach removes
- *      the "did the consumer build Reachability early enough?" footgun.
- *
- * Min-SDK 30 (CLAUDE.md §1, gradle/libs.versions.toml). NetworkCallback,
- * NetworkRequest, NET_CAPABILITY_VALIDATED, and the `getSystemService(Class)`
- * overload are all available on API 23+, so no version checks are needed.
+ *      [attach] is called (typically by [ReachabilityInitializer]).
  */
 
 // `StateFlowReachability` is `@TestingOnly` to keep its constructor out of
@@ -39,63 +37,58 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import com.happycodelucky.reachable.internal.StateFlowReachability
 import com.happycodelucky.reachable.internal.mapAndroidCapabilities
 import kotlinx.atomicfu.atomic
 
+/** Teardown handle returned by [AndroidConnectivityAdapter.attach]. */
+internal fun interface AndroidConnectivityRegistration {
+    fun unregister()
+}
+
+/** Narrow, Android-SDK-free callback seam so `AndroidReachability` is unit-testable on host JVM. */
+internal interface AndroidNetworkListener {
+    fun onAvailable(network: Any)
+
+    fun onCapabilitiesChanged(network: Any, status: ReachabilityStatus)
+
+    fun onLost(network: Any)
+
+    fun onUnavailable()
+}
+
+/** Platform registration seam; production uses [ConnectivityManagerAdapter]. */
+internal fun interface AndroidConnectivityAdapter {
+    fun attach(listener: AndroidNetworkListener): AndroidConnectivityRegistration?
+}
+
 /**
- * Android-side `Reachability` over `ConnectivityManager.NetworkCallback`.
+ * Android-side `Reachability` over `ConnectivityManager.registerDefaultNetworkCallback`.
  *
- * **Lifecycle in two phases.** Constructor is side-effect-free with respect
- * to the platform: it only builds the [NetworkRequest] and the
- * [ConnectivityManager.NetworkCallback], neither of which touches the OS.
- * The actual registration happens in [attach], which can be called once,
- * later, when a [Context] is available.
- *
- * The `AndroidReachability(context)` secondary constructor preserves the
- * legacy "construct and observe in one step" call path used by the public
- * `Reachability(context)` factory.
+ * **Lifecycle in two phases.** Constructor is completely side-effect-free with
+ * respect to Android framework APIs; registration happens in [attach].
  *
  * Permission: requires `android.permission.ACCESS_NETWORK_STATE`. Declared
- * in the library's `AndroidManifest.xml` so it merges into consumer apps;
- * no runtime grant needed (it's a normal-protection permission).
+ * in the library's `AndroidManifest.xml` so it merges into consumer apps.
  */
 internal class AndroidReachability internal constructor() : StateFlowReachability() {
-    /**
-     * Single-shot latch. First [attach] sets it to `true` via CAS; subsequent
-     * attaches early-return. Uses `kotlinx.atomicfu.atomic` per CLAUDE.md §3
-     * (no `volatile`, no `@Synchronized`, no `kotlin.synchronized`).
-     */
+    /** Single-shot attach latch (CLAUDE.md §3 — atomicfu, no volatile). */
     private val attached = atomic(false)
 
-    /**
-     * Lazily populated by [attach]. Held in atomic references so [onClose]
-     * can read them safely even if it races a late [attach]; the references
-     * are written before [attached] is observed to flip, and read after
-     * the [isClosed] check inside `close()`.
-     */
-    private val connectivityManagerRef = atomic<ConnectivityManager?>(null)
-    private val callbackRef = atomic<ConnectivityManager.NetworkCallback?>(null)
+    /** Active registration handle; consumed once via `getAndSet(null)` on close/rollback. */
+    private val registrationRef = atomic<AndroidConnectivityRegistration?>(null)
 
     /**
-     * Pure-data; built once at construction. `NetworkRequest.Builder` does
-     * not touch the OS, so keeping it Context-free lets [attach] stay tiny.
+     * Most recently observed default-network identity, used to ignore stale
+     * `onLost(oldNetwork)` callbacks that arrive after handover to a new default network.
      */
-    private val request: NetworkRequest =
-        NetworkRequest
-            .Builder()
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            .build()
+    private val activeNetworkRef = atomic<Any?>(null)
 
     /**
-     * Legacy / explicit-lifecycle path. Behaves identically to the previous
-     * `AndroidReachability(context)` constructor: attaches immediately so
-     * `status.value` is meaningful as soon as the caller can observe it.
+     * Explicit-lifecycle path used by `Reachability(context)`: attaches immediately.
      *
-     * @param context Any [Context]. Stored as `applicationContext` to avoid
-     * leaking a non-Application context.
+     * @param context Any [Context]. Upgraded to `applicationContext` (falling back
+     *   to [context] if `applicationContext` is null in synthetic wrappers).
      */
     internal constructor(context: Context) : this() {
         attach(context)
@@ -103,88 +96,93 @@ internal class AndroidReachability internal constructor() : StateFlowReachabilit
 
     /**
      * Resolve [ConnectivityManager], seed [status] from the active network,
-     * and register the [callback]. Idempotent — repeated calls (whether from
-     * the secondary constructor, `ReachabilityInitializer`, or both, in any
-     * order) are no-ops after the first. No-op if the instance has already
-     * been [close]d.
-     *
-     * Thread-safe via [attached]'s CAS. Single-shot semantics mean no lock
-     * is needed.
-     *
-     * TODO(test): exercise the no-Context construct path and idempotent
-     * attach behaviour in an `androidHostTest`. Blocked on adding either
-     * Robolectric (heavyweight) or a `ConnectivityManager` wrapper
-     * interface so we can mock the system service. The deferred-attach
-     * path is currently verified end-to-end by the Android sample app.
+     * and register the default-network callback. Idempotent and no-op after [close].
      */
     internal fun attach(context: Context) {
-        if (isClosed) return
-        if (!attached.compareAndSet(expect = false, update = true)) return
+        attach(ConnectivityManagerAdapter(context))
+    }
 
-        val cm =
-            context.applicationContext
-                .getSystemService(ConnectivityManager::class.java)
-        connectivityManagerRef.value = cm
+    /** Testable attach entrypoint accepting an [AndroidConnectivityAdapter]. */
+    internal fun attach(adapter: AndroidConnectivityAdapter) {
+        if (isClosed || !attached.compareAndSet(expect = false, update = true)) return
 
-        val cb = makeCallback()
-        callbackRef.value = cb
+        val registration = adapter.attach(makeListener()) ?: return
+        registrationRef.value = registration
 
-        seedFromActiveNetwork(cm)
-        cm.registerNetworkCallback(request, cb)
-
-        // close() may have completed between the isClosed check above and the
-        // registration — onClose() saw null refs (or an unregistered callback)
-        // and had nothing to tear down, so the registration would outlive the
-        // instance for the rest of the process. Roll it back here. Android
-        // also hard-caps an app at 100 registered callbacks, so a leak isn't
-        // just dead weight.
-        if (isClosed) {
-            runCatching { cm.unregisterNetworkCallback(cb) }
+        // close() may have completed between the isClosed check above and
+        // registration — onClose() saw a null ref and had nothing to tear down,
+        // so roll the registration back here (consuming it atomically so
+        // unregister() runs at most once).
+        if (isClosed && registrationRef.compareAndSet(registration, null)) {
+            registration.unregister()
         }
     }
 
     override fun onClose() {
-        val cm = connectivityManagerRef.value
-        val cb = callbackRef.value
-        if (cm != null && cb != null) {
-            // Belt-and-braces: `attached` already guarantees we registered at
-            // most once, but `unregisterNetworkCallback` documents
-            // IllegalArgumentException on a never-registered callback. The
-            // base-class contract says `close()` must not throw.
-            runCatching { cm.unregisterNetworkCallback(cb) }
-        }
+        registrationRef.getAndSet(null)?.unregister()
     }
 
-    private fun makeCallback(): ConnectivityManager.NetworkCallback =
-        object : ConnectivityManager.NetworkCallback() {
-            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                publish(toStatus(capabilities))
+    private fun makeListener(): AndroidNetworkListener =
+        object : AndroidNetworkListener {
+            override fun onAvailable(network: Any) {
+                activeNetworkRef.value = network
             }
 
-            override fun onLost(network: Network) {
-                // The capability stream stops without a final "no internet" event,
-                // so we synthesise one. If a different network is up, the next
-                // `onCapabilitiesChanged` will overwrite this immediately.
+            override fun onCapabilitiesChanged(network: Any, status: ReachabilityStatus) {
+                activeNetworkRef.value = network
+                publish(status)
+            }
+
+            override fun onLost(network: Any) {
+                if (activeNetworkRef.compareAndSet(network, null) || activeNetworkRef.value == null) {
+                    publish(ReachabilityStatus.Unknown)
+                }
+            }
+
+            override fun onUnavailable() {
+                activeNetworkRef.value = null
                 publish(ReachabilityStatus.Unknown)
             }
         }
+}
 
-    /**
-     * Synchronous one-shot read of the active network's capabilities, used to
-     * seed [status] before the first callback. Falls through to
-     * [ReachabilityStatus.Unknown] when there is no active network — the
-     * StateFlow's initial value, so no emission is needed in that case.
-     */
-    private fun seedFromActiveNetwork(cm: ConnectivityManager) {
-        val active = cm.activeNetwork ?: return
-        val caps = cm.getNetworkCapabilities(active) ?: return
-        publish(toStatus(caps))
+private class ConnectivityManagerAdapter(private val context: Context) : AndroidConnectivityAdapter {
+    override fun attach(listener: AndroidNetworkListener): AndroidConnectivityRegistration? {
+        val appContext = context.applicationContext ?: context
+        val cm = appContext.getSystemService(ConnectivityManager::class.java) ?: return null
+
+        val callback =
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    listener.onAvailable(network)
+                }
+
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                    listener.onCapabilitiesChanged(network, toStatus(capabilities))
+                }
+
+                override fun onLost(network: Network) {
+                    listener.onLost(network)
+                }
+
+                override fun onUnavailable() {
+                    listener.onUnavailable()
+                }
+            }
+
+        seedFromActiveNetwork(cm, listener)
+        cm.registerDefaultNetworkCallback(callback)
+        return AndroidConnectivityRegistration {
+            runCatching { cm.unregisterNetworkCallback(callback) }
+        }
     }
 
-    /**
-     * Project [NetworkCapabilities] to primitive booleans and delegate to the
-     * pure mapping helper. See [mapAndroidCapabilities] for the rules.
-     */
+    private fun seedFromActiveNetwork(cm: ConnectivityManager, listener: AndroidNetworkListener) {
+        val active = cm.activeNetwork ?: return
+        val caps = cm.getNetworkCapabilities(active) ?: return
+        listener.onCapabilitiesChanged(active, toStatus(caps))
+    }
+
     private fun toStatus(caps: NetworkCapabilities): ReachabilityStatus {
         val temporarilyNotMetered =
             caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_TEMPORARILY_NOT_METERED)
