@@ -22,8 +22,11 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 class JvmReachabilityTest {
     private val wifi =
@@ -119,5 +122,15 @@ class JvmReachabilityTest {
         val reachability = Reachability(pollInterval = 25.milliseconds)
         reachability.use { /* status.value is the seed or a real reading */ }
         reachability.close()
+    }
+
+    @Test
+    fun nonPositivePollIntervalIsRejected() {
+        assertFailsWith<IllegalArgumentException> {
+            Reachability(pollInterval = Duration.ZERO)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            Reachability(pollInterval = (-1).seconds)
+        }
     }
 }

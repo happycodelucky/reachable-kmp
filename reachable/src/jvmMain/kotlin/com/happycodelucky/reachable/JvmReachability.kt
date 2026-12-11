@@ -70,6 +70,7 @@ internal class JvmReachability internal constructor(
     private val interfaceSource: () -> List<JvmNetworkInterface> = ::systemNetworkInterfaces,
 ) : StateFlowReachability() {
     init {
+        require(pollInterval.isPositive()) { "pollInterval must be positive, was $pollInterval" }
         scope.launch {
             while (isActive) {
                 publish(mapJvmInterfaces(interfaceSource()))
@@ -98,7 +99,7 @@ internal fun systemNetworkInterfaces(): List<JvmNetworkInterface> =
             .getNetworkInterfaces()
             ?.toList()
             .orEmpty()
-            .map { nif -> nif.toSnapshot() }
+            .mapNotNull { nif -> runCatching { nif.toSnapshot() }.getOrNull() }
     }.getOrDefault(emptyList())
 
 private fun NetworkInterface.toSnapshot(): JvmNetworkInterface =

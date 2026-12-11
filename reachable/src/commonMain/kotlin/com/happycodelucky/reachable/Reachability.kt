@@ -8,6 +8,7 @@
 package com.happycodelucky.reachable
 
 import com.happycodelucky.reachable.internal.SharedReachabilityHolder
+import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.experimental.ExperimentalObjCName
 import kotlin.native.ObjCName
@@ -327,15 +328,16 @@ public interface Reachability : AutoCloseable {
  */
 @TestingOnly
 public class TestingOverrideHandle internal constructor(private val previous: Reachability?) {
+    private val uninstalled = atomic(false)
+
     /**
      * Restore the previous override (which may be `null` to mean "no
-     * override"). Calling `uninstall()` multiple times restores `previous`
-     * each time — safe in serial test setups, but a second call after
-     * another install has run would overwrite that install's value. Prefer
-     * [withFakeReachability] for nested or exception-prone scenarios, as it
-     * manages the handle lifecycle automatically.
+     * override"). Idempotent: subsequent calls on the same handle are no-ops
+     * so a second `uninstall()` cannot overwrite a later test's install.
      */
     public fun uninstall() {
-        SharedReachabilityHolder.installForTesting(previous)
+        if (uninstalled.compareAndSet(expect = false, update = true)) {
+            SharedReachabilityHolder.installForTesting(previous)
+        }
     }
 }
