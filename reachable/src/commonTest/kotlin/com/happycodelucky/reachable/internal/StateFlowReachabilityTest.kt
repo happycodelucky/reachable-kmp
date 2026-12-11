@@ -22,7 +22,10 @@ import com.happycodelucky.reachable.ReachabilityStatus
 import com.happycodelucky.reachable.TestingOnly
 import com.happycodelucky.reachable.Transport
 import com.happycodelucky.reachable.testing.FakeReachability
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -218,5 +221,28 @@ class StateFlowReachabilityTest {
                 r.emit(wifi)
                 assertEquals(false, awaitItem())
             }
+        }
+
+    @Test
+    fun concurrentPublishesKeepStatusAndAxisFlowsConsistent() =
+        runTest {
+            val r = FakeReachability()
+            val states = listOf(wifi, cell, meteredWifi, offline)
+            val iterations = 100
+            val jobs =
+                List(4) { worker ->
+                    launch(Dispatchers.Default) {
+                        repeat(iterations) { step ->
+                            r.emit(states[(worker + step) % states.size])
+                        }
+                    }
+                }
+            jobs.joinAll()
+
+            val finalStatus = r.status.value
+            assertEquals(finalStatus.isReachable, r.reachable.value)
+            assertEquals(finalStatus.isDataMetered, r.dataMetered.value)
+            assertEquals(finalStatus.isReachable, r.isReachable)
+            assertEquals(finalStatus.isDataMetered, r.isDataMetered)
         }
 }

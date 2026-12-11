@@ -20,6 +20,8 @@ import com.happycodelucky.reachable.Reachability
 import com.happycodelucky.reachable.ReachabilityStatus
 import com.happycodelucky.reachable.TestingOnly
 import kotlinx.atomicfu.atomic
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -92,6 +94,10 @@ public abstract class StateFlowReachability protected constructor() : Reachabili
 
     private val closed = atomic(false)
 
+    // Serializes multi-StateFlow writes in publish() against the closed latch in close().
+    // MUST NOT call suspend functions or ObjC/OS APIs inside this lock (CLAUDE.md §3, LESSONS N-008).
+    private val stateLock = SynchronizedObject()
+
     /**
      * `true` after [close] has been called. Subclasses use this to guard
      * deferred-init paths — e.g. [com.happycodelucky.reachable.AndroidReachability.attach]
@@ -118,15 +124,17 @@ public abstract class StateFlowReachability protected constructor() : Reachabili
      * member, so the rename is the cleanest path.
      */
     protected fun publish(next: ReachabilityStatus) {
-        if (closed.value) return
-        _status.value = next
-        // The single-axis StateFlows are kept causally consistent with `_status`
-        // by writing to them in the same call. `MutableStateFlow.value` writes
-        // are conflating, so identical successive values are dropped — a
-        // transport-only change publishes to `_status` but neither derived flow
-        // observes a new emission.
-        _reachable.value = next.isReachable
-        _dataMetered.value = next.isDataMetered
+        synchronized(stateLock) {
+            if (closed.value) return
+            _status.value = next
+            // The single-axis StateFlows are kept causally consistent with `_status`
+            // by writing to them under the same lock. `MutableStateFlow.value` writes
+            // are conflating, so identical successive values are dropped — a
+            // transport-only change publishes to `_status` but neither derived flow
+            // observes a new emission.
+            _reachable.value = next.isReachable
+            _dataMetered.value = next.isDataMetered
+        }
     }
 
     final override fun close() {
@@ -135,12 +143,13 @@ public abstract class StateFlowReachability protected constructor() : Reachabili
         // CAS-guarded onClose() path. FakeReachability uses this to assert
         // that test subjects don't try to close Reachability.shared.
         onCloseInvoked()
-        if (!closed.compareAndSet(expect = false, update = true)) return
-        // Tear down the platform observer first so no further callbacks land,
-        // then cancel the scope. Order matters: a callback racing the scope
-        // cancellation would otherwise risk a "scope is cancelled" stack
-        // trace from `publish`'s coroutines (we don't currently use scope
-        // from `publish`, but a future change might).
+        val shouldClose =
+            synchronized(stateLock) {
+                closed.compareAndSet(expect = false, update = true)
+            }
+        if (!shouldClose) return
+        // Tear down the platform observer outside stateLock (LESSONS N-008: never
+        // hold a Kotlin lock across an ObjC/OS boundary), then cancel the scope.
         runCatching { onClose() }
             .onFailure { /* swallow — close() must not throw */ }
         supervisor.cancel()
