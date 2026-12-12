@@ -130,12 +130,11 @@ framework; no companion prefix needed).
 **Why we use a singleton, not a mandatory factory.** On Android, the
 `Context` requirement means that anything consuming reachability via
 constructor injection has a transitive dependency on Android lifecycle
-ordering. In multi-module apps, that ordering is fragile — a module
-initialised during `ContentProvider` startup can't safely call
-`Reachability(context)` if the DI graph hasn't wired it yet. The
-singleton is attached during the `InitializationProvider` ContentProvider
-pass (earlier than any `Application.onCreate`), so the `Unknown → live`
-transition happens before any consumer can observe it.
+ordering. In multi-module apps, that ordering is fragile. By backing
+`Reachability.shared` with `com.happycodelucky.appcontext:appcontext`
+(captured during the `InitializationProvider` ContentProvider pass before
+`Application.onCreate`), every consumer shares one startup initializer
+and gets a live singleton on first access without Context plumbing.
 
 **`StateFlow` makes the `Unknown` seed safe.** The singleton's `status`
 starts at `ReachabilityStatus.Unknown`. A collector that starts before the

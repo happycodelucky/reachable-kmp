@@ -27,8 +27,9 @@ UI is out of scope — Reachable is the headless `:reachable` KMP module
 (CLAUDE.md §1). Each platform app consumes it natively.
 
 `Reachability.shared` is the recommended entry point: a process-lifetime
-singleton with no Context plumbing. On Android, the library's bundled
-`androidx.startup` initializer attaches it before `Application.onCreate`.
+singleton with no Context plumbing. On Android, it reads the application
+`Context` from `com.happycodelucky.appcontext:appcontext` (captured
+before `Application.onCreate`).
 On Apple, first access constructs the `nw_path_monitor` eagerly and starts
 observing immediately. The explicit-lifecycle factories
 (`Reachability(context)` / `Reachability()`) remain available for tests
@@ -210,10 +211,10 @@ the reachability check.
 
 ## Launch sequence — Android
 
-The library bundles an `androidx.startup` initializer that attaches
-`Reachability.shared` to the application `Context` automatically during
+On Android, `Reachability.shared` reads the application `Context` from
+`com.happycodelucky.appcontext:appcontext` (captured automatically during
 the `InitializationProvider` ContentProvider pass — before
-`Application.onCreate`. No setup required:
+`Application.onCreate`). No setup required:
 
 ```kotlin
 import com.happycodelucky.reachable.Reachability
@@ -228,8 +229,10 @@ fun ConnectivityBanner() {
 }
 ```
 
-If you disable `InitializationProvider` entirely (rare), or need explicit
-lifecycle control, use the factory instead:
+If you disable `InitializationProvider` entirely (rare), either call
+`AppContext.install(applicationContext)` once in `Application.onCreate()`
+before accessing `Reachability.shared`, or use the explicit-lifecycle
+factory `Reachability(context)`:
 
 ```kotlin
 class MyApp : Application() {

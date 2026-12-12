@@ -9,7 +9,7 @@
  * Why this layout (CLAUDE.md §4):
  *
  *  - The `expect` surface is one function. Apple's `actual` is one line
- *    (`AppleReachability()`); Android's is one line (`AndroidReachability()`);
+ *    (`AppleReachability()`); Android's is one line (`AndroidReachability(AppContext.context)`);
  *    the JVM's is one line (`JvmReachability()`). All well under the §4
  *    "refactor to interface if it grows past ~20 lines" threshold.
  *  - The singleton wrapping into [NonClosingReachability] happens here,
@@ -38,10 +38,8 @@ import kotlinx.atomicfu.atomic
  * Platform factory for the singleton's underlying instance. On Apple this
  * constructs an `AppleReachability` (begins observing eagerly). On the JVM
  * this constructs a `JvmReachability` at the default poll cadence (also
- * eager). On Android this constructs an `AndroidReachability` with no
- * Context — the bundled `ReachabilityInitializer` (or, for consumers who
- * disable `androidx.startup`'s `InitializationProvider`, no one) calls
- * `attach` later.
+ * eager). On Android this constructs an `AndroidReachability` from
+ * `AppContext.context` (provided by `com.happycodelucky.appcontext:appcontext`).
  */
 internal expect fun createSharedReachability(): Reachability
 
@@ -72,9 +70,9 @@ internal expect fun createSharedReachability(): Reachability
 internal object SharedReachabilityHolder {
     /**
      * Production singleton. Lazy because we want construction to happen
-     * on first observation, not on class load (Android's `ContentProvider`
-     * pass for `androidx.startup` should be the typical trigger; on Apple
-     * any `Reachability.shared` read does it).
+     * on first observation, not on class load — on Android that ensures
+     * `AppContext` has already been populated before `createSharedReachability()`
+     * runs.
      */
     private val lazyInstance: Reachability by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         NonClosingReachability(createSharedReachability())

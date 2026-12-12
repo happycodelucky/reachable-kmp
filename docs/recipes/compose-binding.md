@@ -8,10 +8,10 @@ underlying `NetworkCallback` doesn't keep working in the background.
 
 ## With `Reachability.shared` (recommended)
 
-The library's bundled `androidx.startup` initializer attaches the
-singleton before `Application.onCreate`, so you can call
-`Reachability.shared` directly from any `@Composable` with no `remember`
-wrapping needed:
+`Reachability.shared` reads the process-wide application `Context` from
+`com.happycodelucky.appcontext:appcontext` (captured before
+`Application.onCreate`), so you can call `Reachability.shared` directly
+from any `@Composable` with no `remember` wrapping needed:
 
 ```kotlin
 @Composable

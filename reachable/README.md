@@ -112,8 +112,8 @@ without a `default` arm. `isReachable` and `isDataMetered` are plain
 ```kotlin
 @Composable
 fun ConnectivityBanner() {
-    // No Context, no remember — Reachability.shared is auto-attached by
-    // the library's androidx.startup initializer before Application.onCreate.
+    // No Context, no remember — Reachability.shared reads AppContext.context
+    // (captured via appcontext before Application.onCreate).
     val status by Reachability.shared.status.collectAsStateWithLifecycle()
     if (!status.isReachable) {
         Text("You're offline")

@@ -59,11 +59,11 @@ kotlinx-coroutines = "1.11.0"
 kotlinx-atomicfu = "0.33.0"
 
 # --- Other libraries --------------------------------------------------------
-# androidx.startup — lets the library auto-attach its `Reachability.shared`
-# singleton during the InitializationProvider ContentProvider pass, before
-# Application.onCreate. Tiny dep (~6 KB), shipped as an `implementation` of
-# :reachable so consumers don't need to add it themselves.
-androidx-startup = "1.2.0"
+# appcontext — shared Android application Context holder backed by a single
+# process-wide androidx.startup initializer. Consumed by `Reachability.shared`
+# on Android so every KMP library shares one startup provider instead of
+# shipping its own.
+appcontext = "0.1.0"
 
 # --- Sample-app deps (apps/android only — iOS / macOS samples consume via SPM) -
 androidx-activity-compose = "1.13.0"
@@ -90,9 +90,8 @@ kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-t
 kotlinx-atomicfu = { module = "org.jetbrains.kotlinx:atomicfu", version.ref = "kotlinx-atomicfu" }
 
 # --- Other ------------------------------------------------------------------
-# androidx.startup runtime — consumed in :reachable's androidMain to host the
-# bundled `ReachabilityInitializer`. See `androidx-startup` version above.
-androidx-startup-runtime = { module = "androidx.startup:startup-runtime", version.ref = "androidx-startup" }
+# Shared Android application Context holder for `Reachability.shared`.
+appcontext = { module = "com.happycodelucky.appcontext:appcontext", version.ref = "appcontext" }
 
 # --- Gradle plugin artifacts (build-logic only) ------------------------------
 # Compile-classpath dependencies for the precompiled convention plugins under

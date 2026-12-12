@@ -15,50 +15,31 @@ val reachability: Reachability = Reachability.shared
 ```
 
 `Reachability.shared` returns a process-lifetime singleton. On Android,
-the library's bundled `ReachabilityInitializer` (an
-`androidx.startup.Initializer`) runs during the
-`InitializationProvider` ContentProvider pass — before
-`Application.onCreate` — and attaches the singleton to the application
-`Context`. After attach, `status` emits live values.
-
-`status.value` is `ReachabilityStatus.Unknown` between first access and
-the initializer's first run. Collectors started before attach receive
-`Unknown` first and then live values; `StateFlow` late-joiner semantics
-make this race-free.
+it reads the process-wide application `Context` from
+`com.happycodelucky.appcontext:appcontext` (`AppContext.context`), which
+captures the application `Context` via a single shared `androidx.startup`
+initializer (`AppContextInitializer`) before `Application.onCreate`. On
+first access, `Reachability.shared` constructs an attached observer that
+immediately seeds `status` from the active network and begins emitting
+live updates.
 
 Calling `close()` on `Reachability.shared` is an intentional no-op —
 the singleton's lifetime is the process.
 
 ### Manifest merger
 
-The library's `AndroidManifest.xml` registers `ReachabilityInitializer`
-under `InitializationProvider` with `tools:node="merge"`:
-
-```xml
-<provider
-    android:name="androidx.startup.InitializationProvider"
-    android:authorities="${applicationId}.androidx-startup"
-    android:exported="false"
-    tools:node="merge">
-    <meta-data
-        android:name="com.happycodelucky.reachable.ReachabilityInitializer"
-        android:value="androidx.startup" />
-</provider>
-```
-
-`tools:node="merge"` unions the `<meta-data>` children from all libraries
-(WorkManager, Profile Installer, etc.) into a single
-`InitializationProvider` entry. No extra manifest work is needed in
-consumer apps.
+`com.happycodelucky.appcontext:appcontext` registers `AppContextInitializer`
+under `InitializationProvider` with `tools:node="merge"`. The manifest
+merger combines it with any consumer-side `InitializationProvider`
+automatically — no extra manifest work is needed in consumer apps.
 
 ### Disabled InitializationProvider
 
 If your app removes `InitializationProvider` entirely
-(`tools:node="remove"` on the provider), the auto-attach won't run and
-`Reachability.shared.status` will remain `Unknown` indefinitely. In that
-case, either re-enable startup and let this initializer run, or stop
-using `Reachability.shared` and use the explicit-lifecycle factory
-described below.
+(`tools:node="remove"` on the provider), either call
+`AppContext.install(applicationContext)` once in `Application.onCreate()`
+before accessing `Reachability.shared`, or use the explicit-lifecycle
+factory `Reachability(context)` described below.
 
 ## Explicit-lifecycle factory
 
@@ -151,15 +132,11 @@ Android apps with `android:process=":foo"` services run each process
 isolated. `ConnectivityManager` registrations don't cross process
 boundaries.
 
-`Reachability.shared` is attached per-process: the
-`InitializationProvider` runs once in each process that has a
-`ContentProvider` declaration. A separate `:foo` process gets its own
-`shared` singleton, attached (if the process hosts a
-`ContentProvider`) during that process's startup pass.
-
-If the separate process does not host a `ContentProvider` and
-`InitializationProvider` doesn't run there, use the explicit-lifecycle
-factory `Reachability(context)` instead.
+`Reachability.shared` is initialized per-process from `AppContext.context`:
+`InitializationProvider` runs once in each process that hosts a
+`ContentProvider`. If a separate `:foo` process does not run
+`InitializationProvider`, either call `AppContext.install(context)` or use
+the explicit-lifecycle factory `Reachability(context)` instead.
 
 Rare in modern Compose-shaped apps, but worth knowing if you have a
 long-running service in a separate process.

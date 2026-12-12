@@ -15,14 +15,14 @@
  * `NET_CAPABILITY_VALIDATED` via [mapAndroidCapabilities], so captive portals
  * and DNS blackholes report `isReachable = false`.
  *
- * The class supports two construction paths:
+ * Both the explicit `Reachability(context)` factory and the `Reachability.shared`
+ * singleton (which reads `AppContext.context`) construct an immediately-attached
+ * `AndroidReachability(context)`.
  *
- *   1. `AndroidReachability(context)` — used by the public
- *      `Reachability(context)` factory. Attaches immediately.
- *   2. `AndroidReachability()` — the deferred path used by
- *      [com.happycodelucky.reachable.Reachability.shared]. Returns an
- *      instance whose `status.value == ReachabilityStatus.Unknown` until
- *      [attach] is called (typically by [ReachabilityInitializer]).
+ * Min-SDK 30 (CLAUDE.md §1, gradle/libs.versions.toml). `NetworkCallback`,
+ * `registerDefaultNetworkCallback`, `NET_CAPABILITY_VALIDATED`, and the
+ * `getSystemService(Class)` overload are all available on API 24+, so no
+ * version checks are needed.
  */
 
 // `StateFlowReachability` is `@TestingOnly` to keep its constructor out of
@@ -65,17 +65,15 @@ internal fun interface AndroidConnectivityAdapter {
 /**
  * Android-side `Reachability` over `ConnectivityManager.registerDefaultNetworkCallback`.
  *
- * **Lifecycle in two phases.** Constructor is completely side-effect-free with
- * respect to Android framework APIs; registration happens in [attach].
+ * Immediately resolves [ConnectivityManager], seeds [status] from the active
+ * network, and registers the default-network callback on construction.
  *
  * Permission: requires `android.permission.ACCESS_NETWORK_STATE`. Declared
- * in the library's `AndroidManifest.xml` so it merges into consumer apps.
+ * in the library's `AndroidManifest.xml` so it merges into consumer apps;
+ * no runtime grant needed (it's a normal-protection permission).
  */
-internal class AndroidReachability internal constructor() : StateFlowReachability() {
-    /** Single-shot attach latch (CLAUDE.md §3 — atomicfu, no volatile). */
-    private val attached = atomic(false)
-
-    /** Active registration handle; consumed once via `getAndSet(null)` on close/rollback. */
+internal class AndroidReachability internal constructor(adapter: AndroidConnectivityAdapter) : StateFlowReachability() {
+    /** Active registration handle; consumed once via `getAndSet(null)` on close. */
     private val registrationRef = atomic<AndroidConnectivityRegistration?>(null)
 
     /**
@@ -85,41 +83,21 @@ internal class AndroidReachability internal constructor() : StateFlowReachabilit
     private val activeNetworkRef = atomic<Any?>(null)
 
     /**
-     * Explicit-lifecycle path used by `Reachability(context)`: attaches immediately.
+     * Production path used by `Reachability(context)` and `Reachability.shared`:
+     * attaches immediately via [ConnectivityManagerAdapter].
      *
      * @param context Any [Context]. Upgraded to `applicationContext` (falling back
      *   to [context] if `applicationContext` is null in synthetic wrappers).
      */
-    internal constructor(context: Context) : this() {
-        attach(context)
-    }
+    internal constructor(context: Context) : this(ConnectivityManagerAdapter(context))
 
-    /**
-     * Resolve [ConnectivityManager], seed [status] from the active network,
-     * and register the default-network callback. Idempotent and no-op after [close].
-     */
-    internal fun attach(context: Context) {
-        attach(ConnectivityManagerAdapter(context))
-    }
-
-    /** Testable attach entrypoint accepting an [AndroidConnectivityAdapter]. */
-    internal fun attach(adapter: AndroidConnectivityAdapter) {
-        if (isClosed || !attached.compareAndSet(expect = false, update = true)) return
-
+    init {
         val registration = adapter.attach(makeListener())
-        if (registration == null) {
-            // Allow a later attach() (e.g. with a real application Context) to retry.
-            attached.value = false
-            return
-        }
-        registrationRef.value = registration
-
-        // close() may have completed between the isClosed check above and
-        // registration — onClose() saw a null ref and had nothing to tear down,
-        // so roll the registration back here (consuming it atomically so
-        // unregister() runs at most once).
-        if (isClosed && registrationRef.compareAndSet(registration, null)) {
-            registration.unregister()
+        if (registration != null) {
+            registrationRef.value = registration
+            if (isClosed && registrationRef.compareAndSet(registration, null)) {
+                registration.unregister()
+            }
         }
     }
 

@@ -102,11 +102,8 @@ public abstract class StateFlowReachability protected constructor() : Reachabili
     private var draining: Boolean = false
 
     /**
-     * `true` after [close] has been called. Subclasses use this to guard
-     * deferred-init paths — e.g. [com.happycodelucky.reachable.AndroidReachability.attach]
-     * early-returns if the instance has already been closed, so a late
-     * `attach(context)` after teardown can't accidentally re-register a
-     * `NetworkCallback` that will never be unregistered.
+     * `true` after [close] has been called. Subclasses can use this to guard
+     * late callbacks or async initialization paths after teardown.
      */
     protected val isClosed: Boolean
         get() = closed.value

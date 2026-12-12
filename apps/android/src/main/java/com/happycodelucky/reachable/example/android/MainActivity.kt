@@ -7,11 +7,10 @@
  * cellular to see transitions arrive in real time.
  *
  * No construction, no Context plumbing: `Reachability.shared` is the
- * process-lifetime singleton, attached to the application Context by the
- * library's bundled `androidx.startup` initializer before
- * `Application.onCreate`. Calling `close()` on it would be a no-op (see
- * `Reachability.shared`'s KDoc); the OS reaps the platform observer at
- * process exit.
+ * process-lifetime singleton, backed on Android by `AppContext.context`
+ * (from `com.happycodelucky.appcontext:appcontext`). Calling `close()` on it
+ * would be a no-op (see `Reachability.shared`'s KDoc); the OS reaps the
+ * platform observer at process exit.
  */
 package com.happycodelucky.reachable.example.android
 
@@ -52,8 +51,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun ReachabilityScreen() {
     // No `remember` needed — `Reachability.shared` is the process-lifetime
-    // singleton, attached to the application Context by the library's
-    // bundled `androidx.startup` initializer before `Application.onCreate`.
+    // singleton, backed on Android by `AppContext.context`.
     val status by Reachability.shared.status.collectAsStateWithLifecycle()
 
     Column(

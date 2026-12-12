@@ -18,16 +18,12 @@ owns reachability" owner.
 
 ### Construction (Android)
 
-On Android, the library's bundled `ReachabilityInitializer` (an
-`androidx.startup.Initializer`) attaches the singleton to the application
-`Context` during the `InitializationProvider` ContentProvider pass —
-*before* `Application.onCreate`. This means:
-
-- The singleton is fully functional by the time any `Activity`,
-  `ContentProvider`, or `Application.onCreate` runs.
-- Collectors started before attach receive `ReachabilityStatus.Unknown`
-  first, then live values as soon as the platform reports them. `StateFlow`
-  late-joiner semantics make this race-free.
+On Android, `Reachability.shared` reads the application `Context` from
+`com.happycodelucky.appcontext:appcontext` (`AppContext.context`), which
+captures it once during the `InitializationProvider` ContentProvider pass
+— *before* `Application.onCreate`. On first access, `Reachability.shared`
+constructs an attached observer and eagerly seeds `status.value` from the
+active network.
 
 ### Construction (Apple)
 
@@ -140,13 +136,10 @@ performs a synchronous read of `connectivityManager.activeNetwork` plus
 callback fires. A `LaunchedEffect`-style synchronous check on app start
 works without racing.
 
-**Singleton** (`Reachability.shared`): `status.value` starts as
-`ReachabilityStatus.Unknown` and transitions to the live value after the
-`ReachabilityInitializer` calls `attach()` during the ContentProvider
-startup pass (before `Application.onCreate`). Collectors started before
-that transition see `Unknown` first, then the live value. The transition
-happens early enough that in practice the `Unknown` window is
-sub-millisecond by the time any UI is drawn.
+**Singleton** (`Reachability.shared`): on first access, reads
+`AppContext.context` and constructs an attached `AndroidReachability`,
+seeding `status.value` synchronously from the active network just like
+`Reachability(context)`.
 
 ### JVM
 
