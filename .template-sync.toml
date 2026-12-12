@@ -7,8 +7,8 @@
 [template]
 repo = "https://github.com/happycodelucky/kmp-template"
 branch = "main"
-last_synced = "3c348be806dced96c5d5a98809f73ff9d8f82f2b"
-last_synced_date = "2026-09-27"
+last_synced = "bf9d84ff22b163202d8de7746be8cd87de84f73a"
+last_synced_date = "2026-12-12"
 
 # Render map: how template paths and text read in this repo. Generated from the template's
 # scripts/init.sh rules; edit it where this repo deliberately differs. Replacements are
@@ -302,3 +302,46 @@ change = "b16e4c4 — remove Renovate"
 status = "adopted"
 reason = "Owner opted in; the app was never installed here. LESSONS B-001 marked obsolete."
 synced = "2026-09-27"
+
+
+[[decision]]
+change = "01a8656, bf9d84f — Dependabot version updates (with Kotlin + Compose BOM ignores)"
+status = "adopted"
+reason = "Added .github/dependabot.yml (gradle, github-actions, pip) with Kotlin and Compose BOM ignores; updated changeset.yml comment."
+synced = "2026-12-12"
+
+[[decision]]
+change = "f7e3b33 — template androidx.startup initializer"
+status = "skipped"
+reason = "Reachable already has ReachabilityInitializer and will migrate to com.happycodelucky.appcontext:appcontext:0.1.0."
+synced = "2026-12-12"
+
+[[decision]]
+change = "3d7c12c — fix stale mise task names in API/ABI comments"
+status = "skipped"
+reason = "Already uses current api:check / api:dump task names."
+synced = "2026-12-12"
+
+[[decision]]
+change = "6a98e22 — bump jdx/mise-action to v5 in CI (security fix)"
+status = "adopted"
+reason = "Bumped jdx/mise-action v4 → v5 across ci.yml, docs.yml, and release.yml."
+synced = "2026-12-12"
+
+[[decision]]
+change = "2bf7704 — bump mkdocs toolchain (security fix)"
+status = "adopted"
+reason = "Bumped docs/requirements.txt to mkdocs-material 9.8.2 (GHSA-wxw8-4jgj-q85j), pymdown-extensions 13.1.2, mkdocs-llmstxt 0.5.1."
+synced = "2026-12-12"
+
+[[decision]]
+change = "66931a2, b1dbf2e, bf9d84f — Kotlin/AGP/Gradle/Dokka/ktlint toolchain bumps"
+status = "deferred"
+reason = "Toolchain bumps stay in a dedicated paul-update-repo pass; ben-manes / VCU / dependency-analysis were already absent here."
+synced = "2026-12-12"
+
+[[decision]]
+change = "90d2af4, f2bc787 — template init.sh fix and stray template changeset"
+status = "skipped"
+reason = "Template-only scaffolding and reverted stray file."
+synced = "2026-12-12"
