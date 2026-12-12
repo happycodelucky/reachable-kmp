@@ -75,7 +75,7 @@ turbine = "1.2.1"
 
 # --- Lint ------------------------------------------------------------------
 ktlint-cli = "1.8.0"           # The ktlint tool itself (com.pinterest.ktlint:ktlint-cli).
-ktlint-gradle = "14.2.0"       # The org.jlleitschuh.gradle.ktlint Gradle plugin.
+ktlint-gradle = "15.0.0"       # The org.jlleitschuh.gradle.ktlint Gradle plugin.
 # detekt 1.23.8 is the latest stable; the 2.x line is alpha-only as of
 # June 2026 and CLAUDE.md §2 bans pre-stable on main.
 detekt = "1.23.8"
