@@ -22,10 +22,10 @@
 # the target Kotlin before raising either pin. (2.4.20 exists only as Beta, so
 # it's out under the no-pre-release rule regardless of what SKIE supports.)
 kotlin = "2.4.10"
-agp = "9.4.1"                  # com.android.kotlin.multiplatform.library variant (CLAUDE.md §2). 9.4 is the first to support API 37.
-skie = "0.10.14"               # Adds Kotlin 2.4.10 support (changelog 2026-07-27).
+agp = "9.5.3"                  # com.android.kotlin.multiplatform.library variant (CLAUDE.md §2). 9.4 is the first to support API 37.
+skie = "0.10.16"               # Adds Kotlin 2.4.10 support (changelog 2026-07-27).
 kmmbridge = "1.2.1"            # XCFramework → GitHub Release asset → SPM (CLAUDE.md §9).
-dokka = "2.2.0"                # Kotlin API doc generator; Dokka v2 task layout.
+dokka = "2.3.1"                # Kotlin API doc generator; Dokka v2 task layout.
 # vanniktech's gradle-maven-publish-plugin — publishes signed artifacts to the
 # Sonatype Central Portal (central.sonatype.com). 0.36.0 is the first release
 # that pins the JDK17 / Gradle 9 / AGP 9 floor we're already on, and the first
