@@ -116,8 +116,11 @@ public abstract class StateFlowReachability protected constructor() : Reachabili
      * thread — `MutableStateFlow.value` writes are concurrency-safe and
      * collapse adjacent identical values automatically.
      *
-     * No-op after [close] has been called. (Subclass callbacks may still fire
-     * briefly between `unregister` and the OS actually severing them.)
+     * No new publish starts after [close] has been called (subclass callbacks
+     * may still fire briefly between `unregister` and the OS actually severing
+     * them). Because `MutableStateFlow.value` writes run outside [stateLock] to
+     * avoid holding the lock across inline collectors, a write that had already
+     * dequeued its snapshot when [close] ran may still finish.
      *
      * Named `publish` (rather than `emit`) so subclasses that want to expose
      * a public driver — notably
@@ -165,6 +168,7 @@ public abstract class StateFlowReachability protected constructor() : Reachabili
                         pendingStatus = null
                         next
                     }
+                if (closed.value) continue
                 _status.value = snap
                 // The single-axis StateFlows are kept causally consistent with `_status`
                 // by draining them sequentially under the single-writer `draining` loop.
@@ -197,6 +201,8 @@ public abstract class StateFlowReachability protected constructor() : Reachabili
         if (!shouldClose) return
         // Tear down the platform observer outside stateLock (LESSONS N-008: never
         // hold a Kotlin lock across an ObjC/OS boundary), then cancel the scope.
+        // No new publish() starts once `closed` is flipped above, though a drain
+        // already in progress outside stateLock may still finish its final write.
         runCatching { onClose() }
             .onFailure { /* swallow — close() must not throw */ }
         supervisor.cancel()
