@@ -26,10 +26,11 @@ import kotlin.time.Duration
  * `Reachability()` factory in `appleMain`; Android consumers use
  * `Reachability(context)` in `androidMain`.
  *
- * @param pollInterval How often to re-read the interface table. Defaults to
- * 5 seconds — each poll is a cheap local syscall with no network traffic.
- * Identical successive readings are conflated, so a shorter interval changes
- * detection latency, not emission volume.
+ * @param pollInterval How often to re-read the interface table; must be positive.
+ * Defaults to 5 seconds — each poll is a cheap local syscall with no network
+ * traffic. Identical successive readings are conflated, so a shorter interval
+ * changes detection latency, not emission volume.
+ * @throws IllegalArgumentException if [pollInterval] is zero or negative.
  */
 @Suppress("FunctionName")
 public fun Reachability(pollInterval: Duration = defaultJvmPollInterval): Reachability =

@@ -106,7 +106,12 @@ internal class AndroidReachability internal constructor() : StateFlowReachabilit
     internal fun attach(adapter: AndroidConnectivityAdapter) {
         if (isClosed || !attached.compareAndSet(expect = false, update = true)) return
 
-        val registration = adapter.attach(makeListener()) ?: return
+        val registration = adapter.attach(makeListener())
+        if (registration == null) {
+            // Allow a later attach() (e.g. with a real application Context) to retry.
+            attached.value = false
+            return
+        }
         registrationRef.value = registration
 
         // close() may have completed between the isClosed check above and
@@ -134,8 +139,16 @@ internal class AndroidReachability internal constructor() : StateFlowReachabilit
             }
 
             override fun onLost(network: Any) {
-                if (activeNetworkRef.compareAndSet(network, null) || activeNetworkRef.value == null) {
-                    publish(ReachabilityStatus.Unknown)
+                // Compare by value (not reference identity): Android unparcels a fresh
+                // `Network` instance for every callback invocation, so `network` is
+                // equal to — not identical to — the `Network` stored earlier.
+                while (true) {
+                    val current = activeNetworkRef.value
+                    if (current != null && current != network) return
+                    if (activeNetworkRef.compareAndSet(expect = current, update = null)) {
+                        publish(ReachabilityStatus.Unknown)
+                        return
+                    }
                 }
             }
 

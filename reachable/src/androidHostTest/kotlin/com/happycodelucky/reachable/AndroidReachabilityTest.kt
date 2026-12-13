@@ -15,6 +15,9 @@ class AndroidReachabilityTest {
     private val wifi = ReachabilityStatus(isReachable = true, transport = Transport.Wifi, isDataMetered = false)
     private val cellular = ReachabilityStatus(isReachable = true, transport = Transport.Cellular, isDataMetered = true)
 
+    /** Value-equal stand-in mirroring Android's `Network`, which unparcels a new instance per callback. */
+    private data class FakeNetwork(val id: String)
+
     private class FakeAdapter(private val returnRegistration: Boolean = true) : AndroidConnectivityAdapter {
         var attachCount: Int = 0
         var unregisterCount: Int = 0
@@ -76,17 +79,57 @@ class AndroidReachabilityTest {
     }
 
     @Test
-    fun nullConnectivityManagerDegradesGracefully() {
+    fun nullConnectivityManagerDegradesGracefullyAndAllowsRetry() {
         val reachability = AndroidReachability()
-        val adapter = FakeAdapter(returnRegistration = false)
+        val failingAdapter = FakeAdapter(returnRegistration = false)
 
-        reachability.attach(adapter)
+        reachability.attach(failingAdapter)
 
-        assertEquals(1, adapter.attachCount)
+        assertEquals(1, failingAdapter.attachCount)
         assertEquals(ReachabilityStatus.Unknown, reachability.status.value)
+
+        // A later attach with a working adapter succeeds because the failed attempt reset the latch.
+        val workingAdapter = FakeAdapter(returnRegistration = true)
+        reachability.attach(workingAdapter)
+        assertEquals(1, workingAdapter.attachCount)
+
+        requireNotNull(workingAdapter.listener).onCapabilitiesChanged(FakeNetwork("wifi"), wifi)
+        assertEquals(wifi, reachability.status.value)
+
         reachability.close()
-        assertEquals(0, adapter.unregisterCount)
+        assertEquals(0, failingAdapter.unregisterCount)
+        assertEquals(1, workingAdapter.unregisterCount)
     }
+
+    @Test
+    fun onLostMatchesActiveNetworkByValueAcrossDistinctInstances() =
+        runTest {
+            val reachability = AndroidReachability()
+            val adapter = FakeAdapter()
+            reachability.attach(adapter)
+            val listener = requireNotNull(adapter.listener)
+
+            reachability.status.test {
+                assertEquals(ReachabilityStatus.Unknown, awaitItem())
+
+                // Store FakeNetwork("wifi") on capabilities changed, then deliver a *distinct*
+                // but value-equal FakeNetwork("wifi") to onLost (as Android's Parcelable Network does).
+                listener.onCapabilitiesChanged(FakeNetwork("wifi"), wifi)
+                assertEquals(wifi, awaitItem())
+
+                // A non-matching network loss is ignored.
+                listener.onLost(FakeNetwork("cellular"))
+                expectNoEvents()
+                assertTrue(reachability.isReachable)
+
+                // A distinct instance with the same value clears the active network and publishes Unknown.
+                listener.onLost(FakeNetwork("wifi"))
+                assertEquals(ReachabilityStatus.Unknown, awaitItem())
+                assertFalse(reachability.isReachable)
+            }
+
+            reachability.close()
+        }
 
     @Test
     fun handoverIgnoresStaleOnLostForPreviousNetwork() =
