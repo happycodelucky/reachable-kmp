@@ -161,4 +161,32 @@ class InstallForTestingSemanticsTest {
             sentinel.close()
         }
     }
+
+    @Test
+    fun handleUninstallIsIdempotentAndDoesNotClobberLaterInstall() {
+        val sentinel = FakeReachability()
+        val first = FakeReachability()
+        val second = FakeReachability()
+        val sentinelHandle = Reachability.installForTesting(sentinel)
+        try {
+            val firstHandle = Reachability.installForTesting(first)
+            firstHandle.uninstall()
+            assertSame(sentinel, Reachability.shared)
+
+            val secondHandle = Reachability.installForTesting(second)
+            try {
+                // Calling uninstall() a second time on the already-uninstalled handle must be a no-op.
+                firstHandle.uninstall()
+                assertSame(second, Reachability.shared)
+            } finally {
+                secondHandle.uninstall()
+            }
+            assertSame(sentinel, Reachability.shared)
+        } finally {
+            sentinelHandle.uninstall()
+            second.close()
+            first.close()
+            sentinel.close()
+        }
+    }
 }

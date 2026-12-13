@@ -43,7 +43,7 @@ internal class ReachabilityInitializer : Initializer<Reachability> {
         // the process), `shared` won't be `NonClosingReachability`. In that case
         // skip attach and return the override as-is; tests own the fake's lifecycle.
         val underlying = (shared as? NonClosingReachability)?.unwrap() as? AndroidReachability
-        underlying?.attach(context.applicationContext)
+        underlying?.attach(context.applicationContext ?: context)
         return shared
     }
 
