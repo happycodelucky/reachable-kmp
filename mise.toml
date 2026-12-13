@@ -20,9 +20,9 @@
 
 [tools]
 java        = "temurin-21"                 # CLAUDE.md §2 — JDK 21 LTS, Apple Silicon aarch64.
-gradle      = "9.6.1"                       # Matches gradle/wrapper/gradle-wrapper.properties.
+gradle      = "9.9.4"                       # Matches gradle/wrapper/gradle-wrapper.properties.
 python      = "3.12.13"                     # docs/requirements.txt mkdocs toolchain.
-gh          = "2.94.0"                      # release tooling (scripts/release.sh, workflows).
+gh          = "2.107.0"                     # release tooling (scripts/release.sh, workflows).
 # Apple-only tools: scoped to macOS so CI's Ubuntu leg can `mise install`.
 xcodegen    = { version = "2.45.4", os = ["macos"] }  # apps/ios, apps/macos project.yml → .xcodeproj.
 swiftlint   = { version = "0.63.3", os = ["macos"] }  # apps/ios, apps/macos Swift lint.

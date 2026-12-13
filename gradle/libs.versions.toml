@@ -16,16 +16,17 @@
 [versions]
 
 # --- Toolchain --------------------------------------------------------------
-# Kotlin 2.4.10 is the highest version SKIE 0.10.14 supports. CLAUDE.md §8: "If
+# Kotlin 2.4.21 is the highest version SKIE 0.10.16 supports. CLAUDE.md §8: "If
 # SKIE doesn't yet support a Kotlin version, we wait. Don't bump Kotlin past
 # SKIE's supported range." This is a paired bump — verify SKIE's changelog names
-# the target Kotlin before raising either pin. (2.4.20 exists only as Beta, so
-# it's out under the no-pre-release rule regardless of what SKIE supports.)
-kotlin = "2.4.10"
-agp = "9.4.1"                  # com.android.kotlin.multiplatform.library variant (CLAUDE.md §2). 9.4 is the first to support API 37.
-skie = "0.10.14"               # Adds Kotlin 2.4.10 support (changelog 2026-07-27).
+# the target Kotlin before raising either pin. Kotlin 2.5.0 is stable
+# (2026-12-02) but SKIE doesn't support it yet (touchlab/SKIE#215) — held until
+# it does.
+kotlin = "2.4.21"
+agp = "9.5.3"                  # com.android.kotlin.multiplatform.library variant (CLAUDE.md §2).
+skie = "0.10.16"               # Adds Kotlin 2.4.20/2.4.21 support.
 kmmbridge = "1.2.1"            # XCFramework → GitHub Release asset → SPM (CLAUDE.md §9).
-dokka = "2.2.0"                # Kotlin API doc generator; Dokka v2 task layout.
+dokka = "2.3.1"                # Kotlin API doc generator; Dokka v2 task layout (fixes CVE-2026-84939, CVE-2026-110879).
 # vanniktech's gradle-maven-publish-plugin — publishes signed artifacts to the
 # Sonatype Central Portal (central.sonatype.com). 0.36.0 is the first release
 # that pins the JDK17 / Gradle 9 / AGP 9 floor we're already on, and the first
@@ -66,9 +67,12 @@ kotlinx-atomicfu = "0.33.0"
 appcontext = "0.1.0"
 
 # --- Sample-app deps (apps/android only — iOS / macOS samples consume via SPM) -
+# Compose BOM 2026.09.00 (Compose 1.12.1) is the latest compatible with
+# compileSdk 37.0; 2026.11.01+ (Compose 1.13.x) raises minCompileMinorSdk=1
+# (API 37.1).
 androidx-activity-compose = "1.13.0"
-androidx-lifecycle-runtime-compose = "2.11.0"
-androidx-compose-bom = "2026.06.01"
+androidx-lifecycle-runtime-compose = "2.11.1"
+androidx-compose-bom = "2026.09.00"
 
 # --- Testing ----------------------------------------------------------------
 turbine = "1.2.1"
