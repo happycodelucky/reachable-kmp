@@ -94,9 +94,12 @@ public abstract class StateFlowReachability protected constructor() : Reachabili
 
     private val closed = atomic(false)
 
-    // Serializes multi-StateFlow writes in publish() against the closed latch in close().
-    // MUST NOT call suspend functions or ObjC/OS APIs inside this lock (CLAUDE.md §3, LESSONS N-008).
+    // Coordinates pending publish handoff and the closed latch (pure memory ops only).
+    // MUST NOT hold this lock across MutableStateFlow.value writes (inline Dispatchers.Unconfined
+    // collectors run on the publishing thread), suspend calls, or ObjC/OS APIs (CLAUDE.md §3, LESSONS N-008).
     private val stateLock = SynchronizedObject()
+    private var pendingStatus: ReachabilityStatus? = null
+    private var draining: Boolean = false
 
     /**
      * `true` after [close] has been called. Subclasses use this to guard
@@ -124,16 +127,58 @@ public abstract class StateFlowReachability protected constructor() : Reachabili
      * member, so the rename is the cleanest path.
      */
     protected fun publish(next: ReachabilityStatus) {
-        synchronized(stateLock) {
-            if (closed.value) return
-            _status.value = next
-            // The single-axis StateFlows are kept causally consistent with `_status`
-            // by writing to them under the same lock. `MutableStateFlow.value` writes
-            // are conflating, so identical successive values are dropped — a
-            // transport-only change publishes to `_status` but neither derived flow
-            // observes a new emission.
-            _reachable.value = next.isReachable
-            _dataMetered.value = next.isDataMetered
+        val shouldDrain =
+            synchronized(stateLock) {
+                if (closed.value) return
+                pendingStatus = next
+                if (draining) {
+                    false
+                } else {
+                    draining = true
+                    true
+                }
+            }
+        if (!shouldDrain) return
+        drainPending()
+    }
+
+    /**
+     * Drains coalesced [pendingStatus] updates to all three `MutableStateFlow`s
+     * without holding [stateLock]. At most one thread executes this loop at a
+     * time (`draining == true`), preserving strict write ordering across
+     * `_status`, `_reachable`, and `_dataMetered` while keeping inline
+     * `Dispatchers.Unconfined` collectors outside the lock (preventing deadlocks
+     * if a collector calls [close] or [publish], and honoring LESSONS N-008).
+     */
+    private fun drainPending() {
+        var completedNormally = false
+        try {
+            while (true) {
+                val snap =
+                    synchronized(stateLock) {
+                        val next = pendingStatus
+                        if (next == null) {
+                            draining = false
+                            completedNormally = true
+                            return
+                        }
+                        pendingStatus = null
+                        next
+                    }
+                _status.value = snap
+                // The single-axis StateFlows are kept causally consistent with `_status`
+                // by draining them sequentially under the single-writer `draining` loop.
+                // `MutableStateFlow.value` writes are conflating, so identical successive
+                // values are dropped.
+                _reachable.value = snap.isReachable
+                _dataMetered.value = snap.isDataMetered
+            }
+        } finally {
+            if (!completedNormally) {
+                synchronized(stateLock) {
+                    draining = false
+                }
+            }
         }
     }
 
@@ -145,7 +190,9 @@ public abstract class StateFlowReachability protected constructor() : Reachabili
         onCloseInvoked()
         val shouldClose =
             synchronized(stateLock) {
-                closed.compareAndSet(expect = false, update = true)
+                val won = closed.compareAndSet(expect = false, update = true)
+                if (won) pendingStatus = null
+                won
             }
         if (!shouldClose) return
         // Tear down the platform observer outside stateLock (LESSONS N-008: never

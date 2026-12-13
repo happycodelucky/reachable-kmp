@@ -245,4 +245,31 @@ class StateFlowReachabilityTest {
             assertEquals(finalStatus.isReachable, r.isReachable)
             assertEquals(finalStatus.isDataMetered, r.isDataMetered)
         }
+
+    @Test
+    fun unconfinedCollectorCallingCloseOrEmitDoesNotDeadlock() =
+        runTest {
+            val r = FakeReachability()
+            val observed = mutableListOf<ReachabilityStatus>()
+            val job =
+                launch(Dispatchers.Unconfined) {
+                    r.status.collect { next ->
+                        observed += next
+                        if (next == wifi) {
+                            r.emit(cell)
+                        } else if (next == cell) {
+                            r.close()
+                        }
+                    }
+                }
+
+            r.emit(wifi)
+            job.cancel()
+
+            assertEquals(listOf(ReachabilityStatus.Unknown, wifi, cell), observed)
+            assertTrue(r.wasClosed)
+            assertEquals(cell, r.status.value)
+            assertEquals(cell.isReachable, r.reachable.value)
+            assertEquals(cell.isDataMetered, r.dataMetered.value)
+        }
 }

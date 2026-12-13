@@ -19,7 +19,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -136,21 +135,28 @@ class JvmReachabilityTest {
     }
 
     @Test
-    fun pollLoopSurvivesTransientInterfaceSourceException() =
+    fun pollLoopSurvivesTransientInterfaceSourceExceptionWithoutFlashingOffline() =
         runTest {
-            val shouldThrow = AtomicBoolean(true)
+            val state = AtomicReference<List<JvmNetworkInterface>?>(listOf(iface("wlan0")))
             val source: () -> List<JvmNetworkInterface> = {
-                if (shouldThrow.get()) {
-                    error("transient interface failure")
-                }
-                listOf(iface("wlan0"))
+                state.get() ?: error("transient interface failure")
             }
 
             JvmReachability(pollInterval = 25.milliseconds, interfaceSource = source).use { reachability ->
                 reachability.status.test {
-                    assertEquals(ReachabilityStatus.Unknown, awaitItem())
-                    shouldThrow.set(false)
-                    assertEquals(wifi, awaitItem())
+                    if (awaitItem() != wifi) {
+                        assertEquals(wifi, awaitItem())
+                    }
+
+                    // Transient failure skips the tick rather than flashing Unknown.
+                    state.set(null)
+                    withContext(Dispatchers.Default) { delay(80.milliseconds) }
+                    expectNoEvents()
+                    assertEquals(wifi, reachability.status.value)
+
+                    // Subsequent recovery continues polling normally.
+                    state.set(listOf(iface("eth0")))
+                    assertEquals(wired, awaitItem())
                 }
             }
         }

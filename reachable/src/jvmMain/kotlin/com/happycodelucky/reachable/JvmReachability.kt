@@ -83,14 +83,15 @@ internal class JvmReachability internal constructor(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (
-                        // Any non-cancellation interface-enumeration failure degrades to offline
-                        // for this tick so the poll loop stays alive.
+                        // Any non-cancellation interface-enumeration failure skips this tick
+                        // (preserving the last known status) so the poll loop stays alive
+                        // without flashing offline.
                         @Suppress("TooGenericExceptionCaught")
                         _: Exception,
                     ) {
-                        ReachabilityStatus.Unknown
+                        null
                     }
-                publish(nextStatus)
+                if (nextStatus != null) publish(nextStatus)
                 delay(pollInterval)
             }
         }
