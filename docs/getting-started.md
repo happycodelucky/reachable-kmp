@@ -42,12 +42,12 @@ with no construction or Context plumbing required.
     val reachability: Reachability = Reachability.shared
     ```
 
-    On Android, the library's bundled `androidx.startup` initializer
-    attaches the singleton to the application `Context` during the
-    `InitializationProvider` ContentProvider pass — before
-    `Application.onCreate`. Collectors started before that point receive
-    `ReachabilityStatus.Unknown` first and then live values; `StateFlow`
-    late-joiner semantics make this race-free.
+    On Android, `Reachability.shared` reads the application `Context` from
+    `com.happycodelucky.appcontext:appcontext` (`AppContext.context`),
+    which captures it automatically during the `InitializationProvider`
+    ContentProvider pass — before `Application.onCreate`. If your app
+    disables `InitializationProvider`, call `AppContext.install(context)`
+    once in `Application.onCreate` or use `Reachability(context)`.
 
 === "iOS"
 

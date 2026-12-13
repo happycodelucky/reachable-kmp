@@ -70,10 +70,9 @@ internal class NonClosingReachability(private val delegate: Reachability) : Reac
     }
 
     /**
-     * Internal accessor for platform code that needs the underlying
-     * concrete instance (e.g. Android's `ReachabilityInitializer` needs to
-     * downcast to `AndroidReachability` to call `attach(context)`). Kept
-     * internal so the public API never leaks the wrapper.
+     * Internal accessor for tests or platform code that need the underlying
+     * concrete instance. Kept internal so the public API never leaks the
+     * wrapper.
      */
     internal fun unwrap(): Reachability = delegate
 }

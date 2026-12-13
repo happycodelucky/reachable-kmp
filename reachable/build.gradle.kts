@@ -49,12 +49,11 @@ kotlin {
         }
 
         androidMain.dependencies {
-            // androidx.startup hosts the bundled `ReachabilityInitializer`
-            // that attaches `Reachability.shared` to the application Context
-            // during the InitializationProvider ContentProvider pass —
-            // before `Application.onCreate`. See `ReachabilityInitializer.kt`
-            // and the matching `<provider>` entry in `AndroidManifest.xml`.
-            implementation(libs.androidx.startup.runtime)
+            // Shared Android application Context holder — powers
+            // `Reachability.shared` via a single process-wide startup
+            // initializer (`AppContextInitializer`) instead of a per-library
+            // initializer.
+            implementation(libs.appcontext)
         }
 
         // androidHostTest source set is created by the convention plugin's

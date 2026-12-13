@@ -247,20 +247,18 @@ public interface Reachability : AutoCloseable {
          * the `Reachability(pollInterval:)` factory in `jvmMain` for the
          * best-effort semantics on this platform.
          *
-         * **Android**: on first access, returns an unattached instance
-         * whose [status] is [ReachabilityStatus.Unknown]. The library's
-         * bundled `androidx.startup` initializer attaches it to the
-         * application Context during the `InitializationProvider`
-         * ContentProvider pass — *before* `Application.onCreate`. Once
-         * attached, the instance begins emitting real
-         * [ReachabilityStatus] values.
+         * **Android**: on first access, reads the process-wide application
+         * `Context` from `AppContext.context` (`com.happycodelucky.appcontext:appcontext`,
+         * captured automatically by `AppContextInitializer` before
+         * `Application.onCreate`) and constructs an observer that starts
+         * immediately. Apps that disable `androidx.startup`'s
+         * `InitializationProvider` can either call `AppContext.install(context)`
+         * in `Application.onCreate` or use the explicit `Reachability(context)`
+         * factory.
          *
-         * Collectors started before attach receive [ReachabilityStatus.Unknown]
-         * as their first value and then the live state as soon as the
-         * platform reports it. `StateFlow` semantics guarantee a
-         * late-joining collector immediately receives the most recent
-         * value, so there is no race between subscribing and the platform
-         * coming online.
+         * `StateFlow` semantics guarantee a late-joining collector immediately
+         * receives the most recent value, so there is no race between
+         * subscribing and the platform coming online.
          *
          * Calling [close] on this instance is an intentional **no-op** —
          * the singleton's lifetime is the process, and the platform

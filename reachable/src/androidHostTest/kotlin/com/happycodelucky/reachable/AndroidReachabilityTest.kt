@@ -22,12 +22,10 @@ class AndroidReachabilityTest {
         var attachCount: Int = 0
         var unregisterCount: Int = 0
         var listener: AndroidNetworkListener? = null
-        var onAttach: (() -> Unit)? = null
 
         override fun attach(listener: AndroidNetworkListener): AndroidConnectivityRegistration? {
             attachCount++
             this.listener = listener
-            onAttach?.invoke()
             return if (returnRegistration) {
                 AndroidConnectivityRegistration { unregisterCount++ }
             } else {
@@ -37,76 +35,35 @@ class AndroidReachabilityTest {
     }
 
     @Test
-    fun deferredConstructStartsUnknownAndAttachIsIdempotent() {
-        val reachability = AndroidReachability()
+    fun constructAttachesOnceAndCloseUnregistersOnce() {
+        val adapter = FakeAdapter()
+        val reachability = AndroidReachability(adapter)
+
         assertEquals(ReachabilityStatus.Unknown, reachability.status.value)
-
-        val adapter = FakeAdapter()
-        reachability.attach(adapter)
-        reachability.attach(adapter)
-
         assertEquals(1, adapter.attachCount)
+
+        reachability.close()
         reachability.close()
         assertEquals(1, adapter.unregisterCount)
     }
 
     @Test
-    fun attachAfterCloseIsNoOp() {
-        val reachability = AndroidReachability()
-        val adapter = FakeAdapter()
-
-        reachability.close()
-        reachability.attach(adapter)
-
-        assertEquals(0, adapter.attachCount)
-        assertEquals(0, adapter.unregisterCount)
-    }
-
-    @Test
-    fun closeRacingAttachRollsBackRegistrationOnce() {
-        val reachability = AndroidReachability()
-        val adapter = FakeAdapter()
-        adapter.onAttach = { reachability.close() }
-
-        reachability.attach(adapter)
-
-        assertEquals(1, adapter.attachCount)
-        assertEquals(1, adapter.unregisterCount)
-
-        // Subsequent close() does not unregister a second time.
-        reachability.close()
-        assertEquals(1, adapter.unregisterCount)
-    }
-
-    @Test
-    fun nullConnectivityManagerDegradesGracefullyAndAllowsRetry() {
-        val reachability = AndroidReachability()
+    fun nullConnectivityManagerDegradesGracefully() {
         val failingAdapter = FakeAdapter(returnRegistration = false)
-
-        reachability.attach(failingAdapter)
+        val reachability = AndroidReachability(failingAdapter)
 
         assertEquals(1, failingAdapter.attachCount)
         assertEquals(ReachabilityStatus.Unknown, reachability.status.value)
 
-        // A later attach with a working adapter succeeds because the failed attempt reset the latch.
-        val workingAdapter = FakeAdapter(returnRegistration = true)
-        reachability.attach(workingAdapter)
-        assertEquals(1, workingAdapter.attachCount)
-
-        requireNotNull(workingAdapter.listener).onCapabilitiesChanged(FakeNetwork("wifi"), wifi)
-        assertEquals(wifi, reachability.status.value)
-
         reachability.close()
         assertEquals(0, failingAdapter.unregisterCount)
-        assertEquals(1, workingAdapter.unregisterCount)
     }
 
     @Test
     fun onLostMatchesActiveNetworkByValueAcrossDistinctInstances() =
         runTest {
-            val reachability = AndroidReachability()
             val adapter = FakeAdapter()
-            reachability.attach(adapter)
+            val reachability = AndroidReachability(adapter)
             val listener = requireNotNull(adapter.listener)
 
             reachability.status.test {
@@ -134,9 +91,8 @@ class AndroidReachabilityTest {
     @Test
     fun handoverIgnoresStaleOnLostForPreviousNetwork() =
         runTest {
-            val reachability = AndroidReachability()
             val adapter = FakeAdapter()
-            reachability.attach(adapter)
+            val reachability = AndroidReachability(adapter)
             val listener = requireNotNull(adapter.listener)
 
             val wifiNet = Any()
@@ -170,9 +126,8 @@ class AndroidReachabilityTest {
     @Test
     fun staleOnLostBetweenOnAvailableAndOnCapabilitiesChangedDoesNotFlashOffline() =
         runTest {
-            val reachability = AndroidReachability()
             val adapter = FakeAdapter()
-            reachability.attach(adapter)
+            val reachability = AndroidReachability(adapter)
             val listener = requireNotNull(adapter.listener)
 
             val wifiNet = Any()
@@ -199,9 +154,8 @@ class AndroidReachabilityTest {
     @Test
     fun onUnavailablePublishesUnknown() =
         runTest {
-            val reachability = AndroidReachability()
             val adapter = FakeAdapter()
-            reachability.attach(adapter)
+            val reachability = AndroidReachability(adapter)
             val listener = requireNotNull(adapter.listener)
 
             val wifiNet = Any()
