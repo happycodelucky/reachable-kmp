@@ -29,9 +29,12 @@ package com.happycodelucky.reachable
 import com.happycodelucky.reachable.internal.JvmNetworkInterface
 import com.happycodelucky.reachable.internal.StateFlowReachability
 import com.happycodelucky.reachable.internal.mapJvmInterfaces
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.net.NetworkInterface
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -73,7 +76,22 @@ internal class JvmReachability internal constructor(
         require(pollInterval.isPositive()) { "pollInterval must be positive, was $pollInterval" }
         scope.launch {
             while (isActive) {
-                publish(mapJvmInterfaces(interfaceSource()))
+                val nextStatus =
+                    try {
+                        val interfaces = withContext(Dispatchers.IO) { interfaceSource() }
+                        mapJvmInterfaces(interfaces)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (
+                        // Any non-cancellation interface-enumeration failure skips this tick
+                        // (preserving the last known status) so the poll loop stays alive
+                        // without flashing offline.
+                        @Suppress("TooGenericExceptionCaught")
+                        _: Exception,
+                    ) {
+                        null
+                    }
+                if (nextStatus != null) publish(nextStatus)
                 delay(pollInterval)
             }
         }
@@ -113,6 +131,9 @@ private fun NetworkInterface.toSnapshot(): JvmNetworkInterface =
                 ?.toList()
                 .orEmpty()
                 .any { address ->
-                    !address.isLoopbackAddress && !address.isLinkLocalAddress && !address.isAnyLocalAddress
+                    !address.isLoopbackAddress &&
+                        !address.isLinkLocalAddress &&
+                        !address.isAnyLocalAddress &&
+                        !address.isMulticastAddress
                 },
     )

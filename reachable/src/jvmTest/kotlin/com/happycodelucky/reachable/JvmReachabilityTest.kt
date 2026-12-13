@@ -133,4 +133,31 @@ class JvmReachabilityTest {
             Reachability(pollInterval = (-1).seconds)
         }
     }
+
+    @Test
+    fun pollLoopSurvivesTransientInterfaceSourceExceptionWithoutFlashingOffline() =
+        runTest {
+            val state = AtomicReference<List<JvmNetworkInterface>?>(listOf(iface("wlan0")))
+            val source: () -> List<JvmNetworkInterface> = {
+                state.get() ?: error("transient interface failure")
+            }
+
+            JvmReachability(pollInterval = 25.milliseconds, interfaceSource = source).use { reachability ->
+                reachability.status.test {
+                    if (awaitItem() != wifi) {
+                        assertEquals(wifi, awaitItem())
+                    }
+
+                    // Transient failure skips the tick rather than flashing Unknown.
+                    state.set(null)
+                    withContext(Dispatchers.Default) { delay(80.milliseconds) }
+                    expectNoEvents()
+                    assertEquals(wifi, reachability.status.value)
+
+                    // Subsequent recovery continues polling normally.
+                    state.set(listOf(iface("eth0")))
+                    assertEquals(wired, awaitItem())
+                }
+            }
+        }
 }

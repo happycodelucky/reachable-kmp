@@ -12,6 +12,9 @@ package com.happycodelucky.reachable.testing
 import app.cash.turbine.test
 import com.happycodelucky.reachable.ReachabilityStatus
 import com.happycodelucky.reachable.Transport
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -138,4 +141,26 @@ class FakeReachabilityTest {
         // Frozen at close time — base-class contract.
         assertEquals(wifi, fake.status.value)
     }
+
+    @Test
+    fun concurrentAxisSettersDoNotLoseUpdates() =
+        runTest {
+            val fake = FakeReachability(initial = offline)
+            val jobs =
+                listOf(
+                    launch(Dispatchers.Default) { fake.setReachable(true) },
+                    launch(Dispatchers.Default) { fake.setTransport(Transport.Ethernet) },
+                    launch(Dispatchers.Default) { fake.setDataMetered(true) },
+                )
+            jobs.joinAll()
+
+            assertEquals(
+                ReachabilityStatus(
+                    isReachable = true,
+                    transport = Transport.Ethernet,
+                    isDataMetered = true,
+                ),
+                fake.status.value,
+            )
+        }
 }

@@ -64,7 +64,7 @@ internal class AppleReachability : StateFlowReachability() {
      * to `dispatch_queue_create`) so update callbacks arrive in causal
      * order and `MutableStateFlow.value` writes don't race.
      */
-    private val queue = dispatch_queue_create("dev.reachable.monitor", null)
+    private val queue = dispatch_queue_create("com.happycodelucky.reachable.monitor", null)
 
     /**
      * The underlying `nw_path_monitor_t`. Nullable because

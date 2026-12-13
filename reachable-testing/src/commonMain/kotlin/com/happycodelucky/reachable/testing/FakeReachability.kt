@@ -17,6 +17,8 @@ import com.happycodelucky.reachable.TestingOnly
 import com.happycodelucky.reachable.Transport
 import com.happycodelucky.reachable.internal.StateFlowReachability
 import kotlinx.atomicfu.atomic
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlin.experimental.ExperimentalObjCName
 import kotlin.native.ObjCName
 
@@ -80,6 +82,13 @@ import kotlin.native.ObjCName
 public class FakeReachability(initial: ReachabilityStatus = ReachabilityStatus.Unknown) : StateFlowReachability() {
     private val _closeCallCount = atomic(0)
 
+    // Serializes read-modify-write convenience setters against concurrent emit() calls
+    // without holding the lock across publish() / collector resumption (CLAUDE.md §3).
+    private val mutationLock = SynchronizedObject()
+    private var desiredStatus: ReachabilityStatus = initial
+    private var pendingEmit: ReachabilityStatus? = null
+    private var draining: Boolean = false
+
     /**
      * Total number of times [close] has been invoked on this fake,
      * including redundant ones. The base class collapses repeated closes
@@ -116,7 +125,9 @@ public class FakeReachability(initial: ReachabilityStatus = ReachabilityStatus.U
      */
     @OptIn(ExperimentalObjCName::class)
     @ObjCName(swiftName = "emit")
-    public fun emit(status: ReachabilityStatus): Unit = publish(status)
+    public fun emit(status: ReachabilityStatus) {
+        mutate { status }
+    }
 
     /**
      * Flip the reachable boolean; keep current transport and metering.
@@ -125,7 +136,7 @@ public class FakeReachability(initial: ReachabilityStatus = ReachabilityStatus.U
     @OptIn(ExperimentalObjCName::class)
     @ObjCName("setReachable")
     public fun setReachable(isReachable: Boolean) {
-        emit(status.value.copy(isReachable = isReachable))
+        mutate { it.copy(isReachable = isReachable) }
     }
 
     /**
@@ -135,7 +146,7 @@ public class FakeReachability(initial: ReachabilityStatus = ReachabilityStatus.U
     @OptIn(ExperimentalObjCName::class)
     @ObjCName("setTransport")
     public fun setTransport(transport: Transport) {
-        emit(status.value.copy(transport = transport))
+        mutate { it.copy(transport = transport) }
     }
 
     /**
@@ -145,7 +156,50 @@ public class FakeReachability(initial: ReachabilityStatus = ReachabilityStatus.U
     @OptIn(ExperimentalObjCName::class)
     @ObjCName("setDataMetered")
     public fun setDataMetered(isDataMetered: Boolean) {
-        emit(status.value.copy(isDataMetered = isDataMetered))
+        mutate { it.copy(isDataMetered = isDataMetered) }
+    }
+
+    private fun mutate(transform: (ReachabilityStatus) -> ReachabilityStatus) {
+        val shouldDrain =
+            synchronized(mutationLock) {
+                if (isClosed) return
+                val next = transform(desiredStatus)
+                desiredStatus = next
+                pendingEmit = next
+                if (draining) {
+                    false
+                } else {
+                    draining = true
+                    true
+                }
+            }
+        if (shouldDrain) drainMutations()
+    }
+
+    private fun drainMutations() {
+        var completedNormally = false
+        try {
+            while (true) {
+                val snap =
+                    synchronized(mutationLock) {
+                        val next = pendingEmit
+                        if (next == null) {
+                            draining = false
+                            completedNormally = true
+                            return
+                        }
+                        pendingEmit = null
+                        next
+                    }
+                publish(snap)
+            }
+        } finally {
+            if (!completedNormally) {
+                synchronized(mutationLock) {
+                    draining = false
+                }
+            }
+        }
     }
 
     /** Reset to [ReachabilityStatus.Unknown]. Useful between assertion blocks. */

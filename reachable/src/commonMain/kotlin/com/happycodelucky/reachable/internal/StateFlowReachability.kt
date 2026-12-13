@@ -20,6 +20,8 @@ import com.happycodelucky.reachable.Reachability
 import com.happycodelucky.reachable.ReachabilityStatus
 import com.happycodelucky.reachable.TestingOnly
 import kotlinx.atomicfu.atomic
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -92,6 +94,13 @@ public abstract class StateFlowReachability protected constructor() : Reachabili
 
     private val closed = atomic(false)
 
+    // Coordinates pending publish handoff and the closed latch (pure memory ops only).
+    // MUST NOT hold this lock across MutableStateFlow.value writes (inline Dispatchers.Unconfined
+    // collectors run on the publishing thread), suspend calls, or ObjC/OS APIs (CLAUDE.md §3, LESSONS N-008).
+    private val stateLock = SynchronizedObject()
+    private var pendingStatus: ReachabilityStatus? = null
+    private var draining: Boolean = false
+
     /**
      * `true` after [close] has been called. Subclasses use this to guard
      * deferred-init paths — e.g. [com.happycodelucky.reachable.AndroidReachability.attach]
@@ -107,8 +116,11 @@ public abstract class StateFlowReachability protected constructor() : Reachabili
      * thread — `MutableStateFlow.value` writes are concurrency-safe and
      * collapse adjacent identical values automatically.
      *
-     * No-op after [close] has been called. (Subclass callbacks may still fire
-     * briefly between `unregister` and the OS actually severing them.)
+     * No new publish starts after [close] has been called (subclass callbacks
+     * may still fire briefly between `unregister` and the OS actually severing
+     * them). Because `MutableStateFlow.value` writes run outside [stateLock] to
+     * avoid holding the lock across inline collectors, a write that had already
+     * dequeued its snapshot when [close] ran may still finish.
      *
      * Named `publish` (rather than `emit`) so subclasses that want to expose
      * a public driver — notably
@@ -118,15 +130,60 @@ public abstract class StateFlowReachability protected constructor() : Reachabili
      * member, so the rename is the cleanest path.
      */
     protected fun publish(next: ReachabilityStatus) {
-        if (closed.value) return
-        _status.value = next
-        // The single-axis StateFlows are kept causally consistent with `_status`
-        // by writing to them in the same call. `MutableStateFlow.value` writes
-        // are conflating, so identical successive values are dropped — a
-        // transport-only change publishes to `_status` but neither derived flow
-        // observes a new emission.
-        _reachable.value = next.isReachable
-        _dataMetered.value = next.isDataMetered
+        val shouldDrain =
+            synchronized(stateLock) {
+                if (closed.value) return
+                pendingStatus = next
+                if (draining) {
+                    false
+                } else {
+                    draining = true
+                    true
+                }
+            }
+        if (!shouldDrain) return
+        drainPending()
+    }
+
+    /**
+     * Drains coalesced [pendingStatus] updates to all three `MutableStateFlow`s
+     * without holding [stateLock]. At most one thread executes this loop at a
+     * time (`draining == true`), preserving strict write ordering across
+     * `_status`, `_reachable`, and `_dataMetered` while keeping inline
+     * `Dispatchers.Unconfined` collectors outside the lock (preventing deadlocks
+     * if a collector calls [close] or [publish], and honoring LESSONS N-008).
+     */
+    private fun drainPending() {
+        var completedNormally = false
+        try {
+            while (true) {
+                val snap =
+                    synchronized(stateLock) {
+                        val next = pendingStatus
+                        if (next == null) {
+                            draining = false
+                            completedNormally = true
+                            return
+                        }
+                        pendingStatus = null
+                        next
+                    }
+                if (closed.value) continue
+                _status.value = snap
+                // The single-axis StateFlows are kept causally consistent with `_status`
+                // by draining them sequentially under the single-writer `draining` loop.
+                // `MutableStateFlow.value` writes are conflating, so identical successive
+                // values are dropped.
+                _reachable.value = snap.isReachable
+                _dataMetered.value = snap.isDataMetered
+            }
+        } finally {
+            if (!completedNormally) {
+                synchronized(stateLock) {
+                    draining = false
+                }
+            }
+        }
     }
 
     final override fun close() {
@@ -135,12 +192,17 @@ public abstract class StateFlowReachability protected constructor() : Reachabili
         // CAS-guarded onClose() path. FakeReachability uses this to assert
         // that test subjects don't try to close Reachability.shared.
         onCloseInvoked()
-        if (!closed.compareAndSet(expect = false, update = true)) return
-        // Tear down the platform observer first so no further callbacks land,
-        // then cancel the scope. Order matters: a callback racing the scope
-        // cancellation would otherwise risk a "scope is cancelled" stack
-        // trace from `publish`'s coroutines (we don't currently use scope
-        // from `publish`, but a future change might).
+        val shouldClose =
+            synchronized(stateLock) {
+                val won = closed.compareAndSet(expect = false, update = true)
+                if (won) pendingStatus = null
+                won
+            }
+        if (!shouldClose) return
+        // Tear down the platform observer outside stateLock (LESSONS N-008: never
+        // hold a Kotlin lock across an ObjC/OS boundary), then cancel the scope.
+        // No new publish() starts once `closed` is flipped above, though a drain
+        // already in progress outside stateLock may still finish its final write.
         runCatching { onClose() }
             .onFailure { /* swallow — close() must not throw */ }
         supervisor.cancel()
