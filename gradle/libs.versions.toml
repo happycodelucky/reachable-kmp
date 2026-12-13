@@ -78,8 +78,13 @@ androidx-compose-bom = "2026.09.00"
 turbine = "1.2.1"
 
 # --- Lint ------------------------------------------------------------------
-ktlint-cli = "1.8.0"           # The ktlint tool itself (com.pinterest.ktlint:ktlint-cli).
-ktlint-gradle = "14.2.0"       # The org.jlleitschuh.gradle.ktlint Gradle plugin.
+# The ktlint tool itself. 2.0.0 moved from com.pinterest.ktlint:ktlint-cli to
+# io.github.ktlint.core:ktlint-cli, embeds the Kotlin 2.4.0 Analysis API, and
+# targets Java 17; the KtlintExtension takes it as a plain version string.
+ktlint-cli = "2.0.0"
+# The org.jlleitschuh.gradle.ktlint Gradle plugin. 15.0.1 adds ktlint 2.0.0
+# support and fixes Guava variant selection.
+ktlint-gradle = "15.0.1"
 # detekt 1.23.8 is the latest stable; the 2.x line is alpha-only as of
 # June 2026 and CLAUDE.md §2 bans pre-stable on main.
 detekt = "1.23.8"
