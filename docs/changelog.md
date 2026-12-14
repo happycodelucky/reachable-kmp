@@ -15,6 +15,48 @@ release PR is opened.
 
 <!-- changesets: the Release PR workflow inserts each new release below this line. Keep it. -->
 
+## 0.16.0 — 2026-12-13
+
+### Features
+
+#### Adopt appcontext for Reachability.shared on Android ([#24](https://github.com/happycodelucky/reachable-kmp/pull/24))
+
+Replace ReachabilityInitializer with com.happycodelucky.appcontext:appcontext for Android singleton initialization
+
+`Reachability.shared` on Android now reads the process-wide application `Context` from `com.happycodelucky.appcontext:appcontext` (`AppContext.context`) instead of shipping its own `androidx.startup` `ReachabilityInitializer`.
+
+- **Single shared startup initializer:** Downstream apps using multiple libraries no longer register a separate `androidx.startup.Initializer` per library.
+- **Explicit factory preserved:** `Reachability(context: Context)` remains available unchanged for callers that want an explicit-lifecycle instance with a custom `Context`.
+- **Disabled `InitializationProvider`:** Apps that disable `androidx.startup` can call `AppContext.install(applicationContext)` once in `Application.onCreate()` before reading `Reachability.shared`, or use `Reachability(context)`.
+
+### Fixes
+
+#### Fix Android default-network handover bug, JVM poll validation, and handle idempotency ([#18](https://github.com/happycodelucky/reachable-kmp/pull/18))
+
+Switch Android to registerDefaultNetworkCallback with active-network tracking, isolate vanishing JVM interfaces, reject non-positive JVM poll intervals, and make TestingOverrideHandle.uninstall() idempotent.
+
+- **Android (`AndroidReachability`, `ReachabilityInitializer`):** Switch from `registerNetworkCallback(request, cb)` to `registerDefaultNetworkCallback(cb)` and track the active default network so Wi-Fi ↔ cellular handovers no longer falsely publish offline on stale `onLost` callbacks and background networks cannot overwrite the default path's transport or metering state. Guard nullable `applicationContext` and `ConnectivityManager` lookups and ensure `unregisterNetworkCallback` is called at most once even when `close()` races `attach()`.
+- **JVM (`JvmReachability`):** Reject zero or negative `pollInterval` values with `IllegalArgumentException` (preventing a 100% CPU busy-spin) and isolate per-interface `NetworkInterface` snapshot failures in `systemNetworkInterfaces()` so a single vanishing interface does not discard healthy interfaces.
+- **Testing hook (`TestingOverrideHandle`):** Make `uninstall()` idempotent via an atomic once-only latch so a second `uninstall()` cannot overwrite a subsequent test's override.
+
+#### Harden StateFlow/FakeReachability concurrency, JVM I/O polling, and module dependencies ([#19](https://github.com/happycodelucky/reachable-kmp/pull/19))
+
+Serialize multi-StateFlow publishes and FakeReachability setters, move JVM interface polling onto Dispatchers.IO with fault tolerance, expose kotlinx-coroutines-core as api, and remove unused kotlinx-coroutines-android.
+
+- **Concurrency (`StateFlowReachability`, `FakeReachability`):** Drain `publish()` updates through a single-writer loop outside `stateLock` so writes across `status`, `reachable`, and `dataMetered` stay ordered without holding a lock across inline `Dispatchers.Unconfined` collectors or `onClose()`. No new publish starts after `close()` (an already-in-progress write may still finish). `FakeReachability`'s `setReachable`/`setTransport`/`setDataMetered`/`emit` mutations use a matching single-writer drain so concurrent updates never diverge or lose edits.
+- **JVM polling (`JvmReachability`, `Mapping.jvm`):** Run blocking `NetworkInterface` enumeration on `Dispatchers.IO`, survive transient non-cancellation exceptions inside the poll loop, ignore multicast addresses, and exclude `podman*`, `lxcbr*`, and `cni*` host-only bridges.
+- **Dependencies & Apple metadata (`reachable/build.gradle.kts`, `AppleReachability`):** Promote `kotlinx-coroutines-core` to `api` (matching the public `StateFlow` return types), drop unused `kotlinx-coroutines-android` from `androidMain`, include JVM in the POM description, and align Apple's dispatch queue label to `com.happycodelucky.reachable.monitor`.
+
+#### Update Gradle toolchain and dependencies to latest safe stable versions ([#27](https://github.com/happycodelucky/reachable-kmp/pull/27))
+
+Routine toolchain and dependency refresh (Kotlin 2.4.21, Gradle 9.9.4, AGP 9.5.3, SKIE 0.10.16, Dokka 2.3.1); no public API changes.
+
+Updates build tooling and sample dependencies to the latest safe stable releases:
+
+- **Toolchain:** Gradle wrapper + `mise.toml` `9.6.1` → `9.9.4`, Kotlin `2.4.10` → `2.4.21` (Kotlin `2.5.0` remains held on `touchlab/SKIE#215`), AGP `9.4.1` → `9.5.3`, SKIE `0.10.14` → `0.10.16`, Dokka `2.2.0` → `2.3.1` (fixes CVE-2026-84939 and CVE-2026-110879), `gh` `2.94.0` → `2.107.0`.
+- **Sample deps:** `androidx-lifecycle-runtime-compose` `2.11.0` → `2.11.1`, `androidx-compose-bom` `2026.06.01` → `2026.09.00` (`2026.11.01+` held because Compose 1.13 requires API 37.1 `minCompileMinorSdk=1`).
+- **ABI dumps:** adds `reachable/api/android/reachable.api` and `reachable-testing/api/android/reachable-testing.api` generated by Kotlin 2.4.20+'s Android ABI validation (KT-85950); JVM and klib dumps are unchanged.
+
 ## 0.15.0 — 2026-09-29
 
 ### Breaking changes
